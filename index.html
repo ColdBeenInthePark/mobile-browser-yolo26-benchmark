@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WebGPU YOLO Benchmark</title>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+
+      body {
+        background: #0a0a0f;
+        color: #e0e0e0;
+        font-family: 'SF Mono', 'Consolas', monospace;
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 12px;
+        gap: 10px;
+      }
+
+      h1 {
+        font-size: 15px;
+        font-weight: 600;
+        color: #7dd3fc;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+      }
+
+      /* ── 컨트롤 바 ── */
+      #controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        max-width: 640px;
+      }
+
+      select, button {
+        background: #1e1e2e;
+        border: 1px solid #3b3b5c;
+        color: #e0e0e0;
+        padding: 8px 14px;
+        border-radius: 8px;
+        font-size: 13px;
+        cursor: pointer;
+        transition: background 0.15s;
+      }
+      select:hover, button:hover { background: #2a2a40; }
+      button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+      #btn-start  { border-color: #22d3ee; color: #22d3ee; }
+      #btn-stop   { border-color: #f87171; color: #f87171; }
+      #btn-export { border-color: #86efac; color: #86efac; }
+
+      /* ── WebGPU 배지 ── */
+      #badge {
+        font-size: 11px;
+        padding: 4px 10px;
+        border-radius: 20px;
+        background: #1e1e2e;
+        border: 1px solid #3b3b5c;
+        color: #94a3b8;
+      }
+      #badge.active   { border-color: #22d3ee; color: #22d3ee; }
+      #badge.fallback { border-color: #facc15; color: #facc15; }
+      #badge.error    { border-color: #f87171; color: #f87171; }
+
+      /* ── 비디오 + 캔버스 래퍼 ── */
+      #video-wrapper {
+        position: relative;
+        width: 100%;
+        max-width: 640px;
+        aspect-ratio: 4/3;
+        border-radius: 12px;
+        overflow: hidden;
+        background: #111;
+        border: 1px solid #2a2a40;
+      }
+      video, canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      canvas { pointer-events: none; }
+
+      /* ── HUD 패널 ── */
+      #hud {
+        width: 100%;
+        max-width: 640px;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+      }
+
+      .hud-card {
+        background: #1e1e2e;
+        border: 1px solid #2a2a40;
+        border-radius: 8px;
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .hud-label {
+        font-size: 10px;
+        color: #64748b;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+      .hud-value {
+        font-size: 18px;
+        font-weight: 700;
+        color: #f1f5f9;
+      }
+      .hud-value span { font-size: 11px; color: #94a3b8; margin-left: 2px; }
+      .hud-sub {
+        font-size: 10px;
+        color: #64748b;
+      }
+
+      /* ── 상태 메시지 ── */
+      #status {
+        font-size: 12px;
+        color: #64748b;
+        text-align: center;
+        min-height: 16px;
+      }
+
+      /* ── 메모리 바 ── */
+      #mem-bar-wrap {
+        width: 100%;
+        max-width: 640px;
+        background: #1e1e2e;
+        border: 1px solid #2a2a40;
+        border-radius: 6px;
+        height: 8px;
+        overflow: hidden;
+      }
+      #mem-bar {
+        height: 100%;
+        background: #22d3ee;
+        width: 0%;
+        transition: width 0.5s, background 0.5s;
+        border-radius: 6px;
+      }
+      #mem-bar.warn  { background: #facc15; }
+      #mem-bar.danger{ background: #f87171; }
+    </style>
+  </head>
+  <body>
+    <h1>WebGPU YOLO Benchmark</h1>
+
+    <div id="controls">
+      <select id="model-select">
+        <option value="n">YOLO26n (Nano)</option>
+        <option value="s">YOLO26s (Small)</option>
+        <option value="m">YOLO26m (Medium)</option>
+        <option value="x">YOLO26x (XLarge)</option>
+      </select>
+      <select id="device-select">
+        <option value="iphone">iPhone</option>
+        <option value="galaxy">Galaxy</option>
+      </select>
+      <button id="btn-start">▶ Start</button>
+      <button id="btn-stop" disabled>■ Stop</button>
+      <button id="btn-export" disabled>↓ Export CSV</button>
+      <div id="badge">WebGPU: —</div>
+    </div>
+
+    <div id="video-wrapper">
+      <video id="video" autoplay muted playsinline></video>
+      <canvas id="overlay"></canvas>
+    </div>
+
+    <div id="hud">
+      <div class="hud-card">
+        <div class="hud-label">FPS</div>
+        <div class="hud-value" id="hud-fps">—<span>fps</span></div>
+        <div class="hud-sub" id="hud-e2e">E2E —ms</div>
+      </div>
+      <div class="hud-card">
+        <div class="hud-label">Capture</div>
+        <div class="hud-value" id="hud-cap">—<span>ms</span></div>
+        <div class="hud-sub" id="hud-cap-p95">p95 —ms</div>
+      </div>
+      <div class="hud-card">
+        <div class="hud-label">Preprocess</div>
+        <div class="hud-value" id="hud-pre">—<span>ms</span></div>
+        <div class="hud-sub" id="hud-pre-p95">p95 —ms</div>
+      </div>
+      <div class="hud-card">
+        <div class="hud-label">Inference</div>
+        <div class="hud-value" id="hud-inf">—<span>ms</span></div>
+        <div class="hud-sub" id="hud-inf-p95">p95 —ms</div>
+      </div>
+      <div class="hud-card">
+        <div class="hud-label">Postprocess</div>
+        <div class="hud-value" id="hud-post">—<span>ms</span></div>
+        <div class="hud-sub" id="hud-post-p95">p95 —ms</div>
+      </div>
+      <div class="hud-card">
+        <div class="hud-label">Render</div>
+        <div class="hud-value" id="hud-ren">—<span>ms</span></div>
+        <div class="hud-sub" id="hud-ren-p95">p95 —ms</div>
+      </div>
+    </div>
+
+    <div id="mem-bar-wrap"><div id="mem-bar"></div></div>
+    <div id="status">모델을 선택하고 Start를 누르세요.</div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

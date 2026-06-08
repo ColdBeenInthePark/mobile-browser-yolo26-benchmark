@@ -1,0 +1,27 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+
+# local env / Python
+venv/
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+
+# experiment outputs
+result/
+*.csv
+
+# large ML artifacts
+*.onnx
+*.pt
+*.pth
+
+# env files
+.env
+.env.*
+!.env.example
